@@ -323,3 +323,78 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(STATIC), **kw)
 
     def _json(self, code, body):
+        payload = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        clean_path = parsed.path
+        qs = parse_qs(parsed.query)
+        sym = qs.get("symbol", [DEFAULT_SYMBOL])[0]
+
+        if clean_path in ("/", "/index.html"):
+            self.path = "/index.html"
+            return super().do_GET()
+
+        try:
+            if clean_path == "/health":
+                return self._json(200, {"ok": True, "symbol": DEFAULT_SYMBOL})
+
+            if clean_path == "/api/status":
+                group = qs.get("group", ["all"])[0]
+                return self._json(200, status(group=group, symbol=sym))
+
+            if clean_path == "/api/swing":
+                return self._json(200, swing_status(symbol=sym))
+
+            if clean_path == "/api/vapid-public-key":
+                pub = os.environ.get("VAPID_PUBLIC_KEY", "")
+                return self._json(200, {"publicKey": pub})
+
+            return super().do_GET()
+        except Exception as e:
+            print(f"GET {clean_path} error:", e, flush=True)
+            return self._json(500, {"error": str(e)})
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        clean_path = parsed.path
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            body = json.loads(raw.decode("utf-8"))
+
+            if clean_path == "/api/subscribe":
+                if "endpoint" not in body:
+                    return self._json(400, {"error": "Invalid subscription"})
+                add_subscription(body)
+                return self._json(200, {"ok": True})
+
+            return self._json(404, {"error": "Not found"})
+        except Exception as e:
+            print(f"POST {clean_path} error:", e, flush=True)
+            return self._json(500, {"error": str(e)})
+
+
+def poll_loop():
+    while True:
+        try:
+            data = status(group="all", symbol=DEFAULT_SYMBOL)
+            maybe_push(data)
+        except Exception as e:
+            print("poll error:", e, flush=True)
+        time.sleep(CACHE_SECONDS)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    threading.Thread(target=poll_loop, daemon=True).start()
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    print(f"Server listening on 0.0.0.0:{port}", flush=True)
+    server.serve_forever()
+
