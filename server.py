@@ -1,11 +1,6 @@
 """
-server.py - serves the installable Delta Signals app and its /api/status endpoint.
+server.py - serves Delta Signals app with Gold (XAUTUSD/PAXGUSD), Crypto Coins, Live Chart, Live Mode, and Multi-language.
 Public market data only. Never places orders.
-
-Run locally:   python server.py            then open http://localhost:8000
-Environment:   PORT (8000), SYMBOL (BTCUSD), CAPITAL (1000), RISK (1),
-               MIN_ACCURACY (70, floor), STRONG_ACCURACY (90), MIN_TRADES (30), DELTA_ENV (prod)
-Install on a phone needs HTTPS, so deploy this on an HTTPS host (see README in the reply).
 """
 import base64
 import datetime as dt
@@ -16,6 +11,7 @@ import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 from crypto_signal_engine import Config, SignalEngine, prepare, reversal
 from delta_client import DeltaClient
@@ -23,18 +19,19 @@ from market_snapshot import trend_from_pivots
 from mtf_alert import accuracy_gate, fetch_closed
 from signal_alert import build_alert
 
-STATIC = Path(__file__).parent   # all web files sit next to server.py
-SYMBOL = os.environ.get("SYMBOL", "BTCUSD")
+STATIC = Path(__file__).parent
+DEFAULT_SYMBOLS = ["BTCUSD", "ETHUSD", "SOLUSD", "XAUTUSD", "PAXGUSD", "XRPUSD", "BNBUSD", "DOGEUSD"]
+SYMBOLS = [s.strip().upper() for s in os.environ.get("SYMBOLS", ",".join(DEFAULT_SYMBOLS)).split(",") if s.strip()]
 CAPITAL = float(os.environ.get("CAPITAL", "1000"))
 RISK = float(os.environ.get("RISK", "1"))
 MIN_ACCURACY = float(os.environ.get("MIN_ACCURACY", "70"))
 STRONG_ACCURACY = float(os.environ.get("STRONG_ACCURACY", "90"))
 MIN_TRADES = int(os.environ.get("MIN_TRADES", "30"))
-CACHE_SECONDS = 30
+CACHE_SECONDS = 15
 CFG = Config(min_score=4)
 client = DeltaClient(api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod"))
 _lock = threading.Lock()
-_cache = {"at": 0.0, "data": None}
+_cache = {}
 
 
 def frame_view(df, price):
@@ -63,17 +60,18 @@ def frame_view(df, price):
     return view, sig
 
 
-def build_status():
-    product = client.get_product(SYMBOL)
-    price = float(client.get_ticker(SYMBOL)["mark_price"])
+def build_status(symbol: str):
+    product = client.get_product(symbol)
+    price = float(client.get_ticker(symbol)["mark_price"])
     views, sigs = {}, {}
-    trig = fetch_closed(client, SYMBOL, "15m", 2000)
+    trig = fetch_closed(client, symbol, "15m", 2000)
     for res in ("4h", "1h", "15m"):
-        df = trig if res == "15m" else fetch_closed(client, SYMBOL, res, 500)
+        df = trig if res == "15m" else fetch_closed(client, symbol, res, 500)
         views[res], sigs[res] = frame_view(df, price)
 
     out = {
-        "symbol": SYMBOL,
+        "symbol": symbol,
+        "symbols": SYMBOLS,
         "updated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "price": price, "frames": views, "signal": None, "blocked": None, "accuracy": None,
     }
@@ -90,7 +88,7 @@ def build_status():
             out["accuracy"] = {"win_rate": gate["win_rate"], "trades": gate["trades"],
                                "passed": gate["passed"], "tier": gate["tier"]}
             if gate["passed"]:
-                args = SimpleNamespace(symbol=SYMBOL, resolution="15m", capital=CAPITAL, risk=RISK)
+                args = SimpleNamespace(symbol=symbol, resolution="15m", capital=CAPITAL, risk=RISK)
                 out["signal"] = {
                     "side": side,
                     "tier": gate["tier"],
@@ -103,19 +101,40 @@ def build_status():
     return out
 
 
-def status():
+def get_chart_candles(symbol: str, resolution="15m", bars=120):
+    res_sec = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400}.get(resolution, 900)
+    end = int(time.time())
+    start = end - bars * res_sec
+    raw = client.get_candles(symbol, resolution, start, end)
+    candles = []
+    if isinstance(raw, list):
+        for c in raw:
+            candles.append({
+                "time": int(c["time"]),
+                "open": float(c["open"]),
+                "high": float(c["high"]),
+                "low": float(c["low"]),
+                "close": float(c["close"]),
+            })
+        candles.sort(key=lambda x: x["time"])
+    return candles
+
+
+def status(symbol: str):
+    symbol = symbol.upper()
     with _lock:
-        if _cache["data"] is None or time.time() - _cache["at"] > CACHE_SECONDS:
-            _cache["data"] = build_status()
-            _cache["at"] = time.time()
-        return _cache["data"]
+        entry = _cache.get(symbol)
+        if entry is None or time.time() - entry["at"] > CACHE_SECONDS:
+            data = build_status(symbol)
+            _cache[symbol] = {"data": data, "at": time.time()}
+        return _cache[symbol]["data"]
 
 
 PUSH_FILE = Path(os.environ.get("SUBS_FILE", "subscriptions.json"))
 VAPID_KEY_FILE = "vapid_private.pem"
 VAPID_CLAIMS = {"sub": os.environ.get("VAPID_SUBJECT", "mailto:admin@example.com")}
 _subs_lock = threading.Lock()
-_push_state = {"key": None}
+_push_state = {}
 
 
 def load_subs():
@@ -135,8 +154,7 @@ def add_subscription(sub):
 
 
 def send_push(sub, payload):
-    """Send one push. Returns False when the browser has dropped the subscription."""
-    from pywebpush import WebPushException, webpush   # imported here, so the rest works without it
+    from pywebpush import WebPushException, webpush
     try:
         webpush(subscription_info=sub, data=json.dumps(payload),
                 vapid_private_key=VAPID_KEY_FILE, vapid_claims=dict(VAPID_CLAIMS))
@@ -145,24 +163,24 @@ def send_push(sub, payload):
         code = getattr(getattr(e, "response", None), "status_code", None)
         if code in (403, 404, 410):
             return False
-        print("push failed:", e, flush=True)
         return True
 
 
 def maybe_push(data):
-    """Push each new 15m signal once. The first check only records the signal already present."""
     if not data or not data.get("signal"):
         return
+    sym = data["symbol"]
     sig, key = data["signal"], data["signal"]["key"]
-    if _push_state["key"] is None:
-        _push_state["key"] = key
+    if sym not in _push_state:
+        _push_state[sym] = key
         return
-    if key == _push_state["key"] or not os.path.exists(VAPID_KEY_FILE):
+    if key == _push_state[sym] or not os.path.exists(VAPID_KEY_FILE):
         return
-    _push_state["key"] = key
+    _push_state[sym] = key
     prefix = "STRONG " if sig["tier"] == "STRONG" else ""
-    payload = {"title": f"{prefix}{sig['side']} {data['symbol']} (15m)",
-               "body": sig["text"].split("\n")[0], "tag": key}
+    label = f"{sym} (GOLD)" if sym in ("XAUTUSD", "PAXGUSD") else sym
+    payload = {"title": f"{prefix}{sig['side']} {label} (15m)",
+               "body": sig["text"].split("\n")[0], "tag": f"{sym}-{key}"}
     with _subs_lock:
         subs = load_subs()
         alive = [s for s in subs if send_push(s, payload)]
@@ -184,13 +202,25 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
-        if self.path.startswith("/api/vapid-public-key"):
+        parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+        sym = qs.get("symbol", [SYMBOLS[0]])[0].upper()
+
+        if parsed.path == "/api/vapid-public-key":
             return self._json(200, {"key": vapid_public_key()})
-        if not self.path.startswith("/api/status"):
+        if parsed.path == "/api/symbols":
+            return self._json(200, {"symbols": SYMBOLS})
+        if parsed.path == "/api/candles":
+            res = qs.get("res", ["15m"])[0]
+            try:
+                return self._json(200, {"candles": get_chart_candles(sym, res, 120)})
+            except Exception as e:
+                return self._json(503, {"error": str(e)})
+        if parsed.path != "/api/status":
             return super().do_GET()
         try:
-            self._json(200, status())
-        except Exception as e:                        # network or data problem: tell the app
+            self._json(200, status(sym))
+        except Exception as e:
             self._json(503, {"error": str(e)})
 
     def do_POST(self):
@@ -207,17 +237,17 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def refresh_forever():
-    """Keep the cache warm, and push each new signal once."""
     while True:
-        try:
-            maybe_push(status())
-        except Exception as e:
-            print("refresh failed:", e, flush=True)
+        for sym in SYMBOLS:
+            try:
+                maybe_push(status(sym))
+            except Exception as e:
+                print(f"refresh failed ({sym}):", e, flush=True)
+            time.sleep(2)
         time.sleep(CACHE_SECONDS)
 
 
 def ensure_vapid():
-    """Use VAPID_PRIVATE_KEY if it is set. Otherwise create a key once and keep it in a file."""
     pem = os.environ.get("VAPID_PRIVATE_KEY")
     if pem:
         Path(VAPID_KEY_FILE).write_text(pem.replace("\\n", "\n"))
@@ -231,19 +261,6 @@ def ensure_vapid():
 
 
 def vapid_public_key() -> str:
-    """The key the browser needs: base64url of the uncompressed public point."""
     if os.environ.get("VAPID_PUBLIC_KEY"):
         return os.environ["VAPID_PUBLIC_KEY"]
     from cryptography.hazmat.primitives import serialization
-    key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
-    raw = key.public_key().public_bytes(serialization.Encoding.X962,
-                                        serialization.PublicFormat.UncompressedPoint)
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8000"))
-    ensure_vapid()
-    threading.Thread(target=refresh_forever, daemon=True).start()
-    print(f"Delta Signals running on port {port}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
