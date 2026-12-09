@@ -1,4 +1,3 @@
-import base64
 import datetime as dt
 import json
 import os
@@ -35,8 +34,13 @@ CACHE_SECONDS = 30
 HISTORY = int(os.environ.get("HISTORY", "6000"))
 FAST_MIN_SCORE = int(os.environ.get("FAST_MIN_SCORE", "3"))
 CFG = Config(min_score=4)
-CFGS = {res: Config(min_score=FAST_MIN_SCORE if res in ("5m", "3m") else 4) for res in ("15m", "5m", "3m", "30m")}
-client = DeltaClient(api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod"))
+CFGS = {
+    res: Config(min_score=FAST_MIN_SCORE if res in ("5m", "3m") else 4)
+    for res in ("15m", "5m", "3m", "30m")
+}
+client = DeltaClient(
+    api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod")
+)
 _lock = threading.Lock()
 _cache = {}
 _swing_cache = {}
@@ -44,17 +48,28 @@ _swing_cache = {}
 
 def fetch_long(symbol, res, bars):
     import pandas as pd
+
     step, end, parts, left = RESOLUTION_SECONDS[res], int(time.time()), [], bars
     while left > 0:
         n = min(2000, left)
-        parts.append(parse_candles(client.get_candles(symbol, res, end - n * step, end)))
+        parts.append(
+            parse_candles(client.get_candles(symbol, res, end - n * step, end))
+        )
         end -= n * step
         left -= n
-    df = pd.concat(parts[::-1]).drop_duplicates("time").sort_values("time").reset_index(drop=True) \
-        if "time" in parts[0].columns else pd.concat(parts[::-1]).reset_index(drop=True)
+    df = (
+        pd.concat(parts[::-1])
+        .drop_duplicates("time")
+        .sort_values("time")
+        .reset_index(drop=True)
+        if "time" in parts[0].columns
+        else pd.concat(parts[::-1]).reset_index(drop=True)
+    )
     df = df.iloc[:-1].reset_index(drop=True)
     if len(df) < MIN_CANDLES:
-        raise ValueError(f"{symbol} {res}: only {len(df)} closed candles, need {MIN_CANDLES}+")
+        raise ValueError(
+            f"{symbol} {res}: only {len(df)} closed candles, need {MIN_CANDLES}+"
+        )
     return df
 
 
@@ -62,7 +77,13 @@ _memo = {}
 
 
 def memo(kind, symbol, res, df, fn):
-    key = (kind, symbol, res, "|".join(f"{x:.4f}" for x in df.iloc[-1][["open", "high", "low", "close"]]), len(df))
+    key = (
+        kind,
+        symbol,
+        res,
+        "|".join(f"{x:.4f}" for x in df.iloc[-1][["open", "high", "low", "close"]]),
+        len(df),
+    )
     if key not in _memo:
         for k in [k for k in _memo if k[0] == kind and k[1] == symbol and k[2] == res]:
             del _memo[k]
@@ -114,7 +135,15 @@ def check_trigger(symbol, res, df, sig, views, product):
     if blockers:
         r["blocked"] = f"{res} {side} blocked: " + ", ".join(blockers)
         return r
-    gate = memo("gate", symbol, res, df, lambda: accuracy_gate(df, CFGS[res], MIN_TRADES, MIN_ACCURACY, STRONG_ACCURACY))
+    gate = memo(
+        "gate",
+        symbol,
+        res,
+        df,
+        lambda: accuracy_gate(
+            df, CFGS[res], MIN_TRADES, MIN_ACCURACY, STRONG_ACCURACY
+        ),
+    )
     r["accuracy"] = {
         "win_rate": gate["win_rate"],
         "trades": gate["trades"],
@@ -122,12 +151,18 @@ def check_trigger(symbol, res, df, sig, views, product):
         "tier": gate["tier"],
     }
     if gate["passed"]:
-        args = SimpleNamespace(symbol=symbol, resolution=res, capital=CAPITAL, risk=RISK)
+        args = SimpleNamespace(
+            symbol=symbol, resolution=res, capital=CAPITAL, risk=RISK
+        )
         r["signal"] = {
             "side": side,
             "tier": gate["tier"],
-            "key": "|".join(f"{x:.2f}" for x in df.iloc[-1][["open", "high", "low", "close"]]),
-            "text": build_alert(sig, product, args, strong=gate["tier"] == "STRONG"),
+            "key": "|".join(
+                f"{x:.2f}" for x in df.iloc[-1][["open", "high", "low", "close"]]
+            ),
+            "text": build_alert(
+                sig, product, args, strong=gate["tier"] == "STRONG"
+            ),
         }
     else:
         r["blocked"] = (
@@ -142,17 +177,25 @@ def build_all_status(symbol):
     price = float(client.get_ticker(symbol)["mark_price"])
     views, sigs, frames = {}, {}, {}
     for res in ("4h", "1h") + ALL_TRIGGERS:
-        df = fetch_closed(client, symbol, res, 500) if res in ("4h", "1h") else fetch_long(symbol, res, HISTORY)
+        df = (
+            fetch_closed(client, symbol, res, 500)
+            if res in ("4h", "1h")
+            else fetch_long(symbol, res, HISTORY)
+        )
         frames[res] = df
         views[res], sigs[res] = frame_view(df, price, CFGS.get(res, CFG))
 
     all_triggers = {}
     for res in ALL_TRIGGERS:
-        all_triggers[res] = check_trigger(symbol, res, frames[res], sigs[res], views, product)
+        all_triggers[res] = check_trigger(
+            symbol, res, frames[res], sigs[res], views, product
+        )
 
     return {
         "symbol": symbol,
-        "updated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "updated_utc": dt.datetime.now(dt.timezone.utc).strftime(
+            "%Y-%m-%d %H:%M:%S UTC"
+        ),
         "price": price,
         "frames": views,
         "triggers": all_triggers,
@@ -173,14 +216,18 @@ def status(group="all", symbol=DEFAULT_SYMBOL):
         return {
             **full,
             "frames": {k: v for k, v in full["frames"].items() if k in allowed},
-            "triggers": {k: v for k, v in full["triggers"].items() if k in TRIGGERS_MAIN},
+            "triggers": {
+                k: v for k, v in full["triggers"].items() if k in TRIGGERS_MAIN
+            },
         }
     elif group == "fast":
         allowed = ("4h", "1h") + TRIGGERS_FAST
         return {
             **full,
             "frames": {k: v for k, v in full["frames"].items() if k in allowed},
-            "triggers": {k: v for k, v in full["triggers"].items() if k in TRIGGERS_FAST},
+            "triggers": {
+                k: v for k, v in full["triggers"].items() if k in TRIGGERS_FAST
+            },
         }
     return full
 
@@ -190,13 +237,18 @@ def swing_status(symbol=DEFAULT_SYMBOL):
     with _lock:
         entry = _swing_cache.get(symbol)
         if entry is None or time.time() - entry["at"] > CACHE_SECONDS:
-            entry = {"data": analyze_smc_swing(symbol=symbol, capital=CAPITAL, risk_pct=RISK), "at": time.time()}
+            entry = {
+                "data": analyze_smc_swing(
+                    symbol=symbol, capital=CAPITAL, risk_pct=RISK
+                ),
+                "at": time.time(),
+            }
             _swing_cache[symbol] = entry
         return entry["data"]
 
 
-PUSH_FILE = Path(os.environ.get("SUBS_FILE", "subscriptions.json"))
-VAPID_KEY_FILE = "vapid_private.pem"
+PUSH_FILE = Path(os.environ.get("SUBS_FILE", str(STATIC / "subscriptions.json")))
+VAPID_KEY_FILE = str(STATIC / "vapid_private.pem")
 VAPID_CLAIMS = {"sub": os.environ.get("VAPID_SUBJECT", "mailto:admin@example.com")}
 _subs_lock = threading.Lock()
 _push_state = {}
@@ -220,6 +272,7 @@ def add_subscription(sub):
 
 def send_push(sub, payload):
     from pywebpush import WebPushException, webpush
+
     try:
         webpush(
             subscription_info=sub,
@@ -270,78 +323,3 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(STATIC), **kw)
 
     def _json(self, code, body):
-        payload = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_GET(self):
-        parsed = urlparse(self.path)
-        clean_path = parsed.path
-        qs = parse_qs(parsed.query)
-        sym = qs.get("symbol", [DEFAULT_SYMBOL])[0]
-
-                if clean_path in ("/", "/index.html"):
-            self.path = "/index.html"
-            return super().do_GET()
-
-        try:
-            if clean_path == "/health":
-                return self._json(200, {"ok": True, "symbol": DEFAULT_SYMBOL})
-
-            if clean_path == "/api/status":
-                group = qs.get("group", ["all"])[0]
-                return self._json(200, status(group=group, symbol=sym))
-
-            if clean_path == "/api/swing":
-                return self._json(200, swing_status(symbol=sym))
-
-            if clean_path == "/api/vapid-public-key":
-                pub = os.environ.get("VAPID_PUBLIC_KEY", "")
-                return self._json(200, {"publicKey": pub})
-
-            return super().do_GET()
-        except Exception as e:
-            print(f"GET {clean_path} error:", e, flush=True)
-            return self._json(500, {"error": str(e)})
-
-    def do_POST(self):
-        parsed = urlparse(self.path)
-        clean_path = parsed.path
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length > 0 else b"{}"
-            body = json.loads(raw.decode("utf-8"))
-
-            if clean_path == "/api/subscribe":
-                if "endpoint" not in body:
-                    return self._json(400, {"error": "Invalid subscription"})
-                add_subscription(body)
-                return self._json(200, {"ok": True})
-
-            return self._json(404, {"error": "Not found"})
-        except Exception as e:
-            print(f"POST {clean_path} error:", e, flush=True)
-            return self._json(500, {"error": str(e)})
-
-
-def poll_loop():
-    while True:
-        try:
-            data = status(group="all", symbol=DEFAULT_SYMBOL)
-            maybe_push(data)
-        except Exception as e:
-            print("poll error:", e, flush=True)
-        time.sleep(CACHE_SECONDS)
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8000"))
-    threading.Thread(target=poll_loop, daemon=True).start()
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-    print(f"Server listening on 0.0.0.0:{port}", flush=True)
-    server.serve_forever()
-"
