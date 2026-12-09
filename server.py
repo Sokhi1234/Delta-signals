@@ -261,4 +261,12 @@ def vapid_public_key() -> str:
         return os.environ["VAPID_PUBLIC_KEY"]
     from cryptography.hazmat.primitives import serialization
     key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
-    raw = key.public_key().public_bytes(serialization.Encoding.X962,
+    raw = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    ensure_vapid()
+    threading.Thread(target=refresh_forever, daemon=True).start()
+    print(f"Delta Signals running on port {port} | Symbols: {SYMBOLS}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
