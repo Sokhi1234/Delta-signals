@@ -1,48 +1,48 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Delta Signals</title>
   <style>
-    body { margin: 0; background: #0f172a; color: #f8fafc; font-family: sans-serif; padding: 16px; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
     .header, .market-bar, .price-row, .chart-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-top: 14px; }
-    select, button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 10px; border-radius: 8px; }
-    .price { font-size: 1.6rem; font-weight: bold; color: #22c55e; margin-top: 4px; }
+    select, button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; }
+    button:hover { border-color: #22c55e; }
+    .tf-btn.active { background: #22c55e; color: #052e16; font-weight: 700; border-color: #22c55e; }
+    .badge { background: #14532d; color: #86efac; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .price { font-size: 1.7rem; font-weight: bold; color: #22c55e; margin-top: 4px; }
     .err { color: #ef4444; font-size: 0.9rem; margin-top: 6px; }
-    #chart-box { height: 320px; width: 100%; margin-top: 10px; }
-    pre { white-space: pre-wrap; font-size: 0.85rem; margin: 0; }
+    #chart-box { height: 350px; width: 100%; margin-top: 12px; border-radius: 8px; overflow: hidden; background: #0f172a; }
+    pre { white-space: pre-wrap; font-size: 0.9rem; margin: 0; font-family: monospace; line-height: 1.4; }
   </style>
 </head>
 <body>
   <div class="header">
-    <strong>▲ Delta Signals</strong>
-    <select id="lang" onchange="changeLang(this.value)">
-      <option value="bn">বাংলা</option>
-      <option value="en">English</option>
-    </select>
+    <strong style="font-size:1.2rem;">▲ Delta Signals</strong>
+    <span class="badge">Live Data: ON</span>
   </div>
 
-  <div class="market-bar" style="margin-top:12px; justify-content:flex-start;">
-    <span id="t-mkt">মার্কেট:</span>
+  <div class="market-bar" style="margin-top:14px; justify-content:flex-start;">
+    <span>Market:</span>
     <select id="sym" onchange="loadAll()">
       <option value="BTCUSD">BTCUSD</option>
       <option value="ETHUSD">ETHUSD</option>
       <option value="SOLUSD">SOLUSD</option>
     </select>
-    <button onclick="addSym()">+ যোগ করুন</button>
+    <button onclick="addSym()">+ Add</button>
   </div>
 
   <div class="card">
     <div class="price-row">
       <div>
         <div id="cur-sym" style="color:#94a3b8;font-size:0.85rem;">BTCUSD</div>
-        <div class="price" id="price">লোড হচ্ছে...</div>
+        <div class="price" id="price">Loading...</div>
         <div class="err" id="err"></div>
       </div>
       <div style="text-align:right;font-size:0.8rem;color:#94a3b8;">
-        <div id="t-upd">সর্বশেষ আপডেট</div>
+        <div>Last updated</div>
         <div id="upd">--</div>
       </div>
     </div>
@@ -50,30 +50,25 @@
 
   <div class="card">
     <div class="chart-header">
-      <strong id="t-cht">লাইভ মার্কেট চার্ট</strong>
+      <strong>Live Market Chart</strong>
       <div>
-        <button onclick="setTF('15')">15m</button>
-        <button onclick="setTF('60')">1H</button>
-        <button onclick="setTF('240')">4H</button>
+        <button class="tf-btn active" onclick="setTF('15', this)">15m</button>
+        <button class="tf-btn" onclick="setTF('60', this)">1H</button>
+        <button class="tf-btn" onclick="setTF('240', this)">4H</button>
       </div>
     </div>
     <div id="chart-box"></div>
   </div>
 
   <div class="card">
-    <pre id="sig">লোড হচ্ছে...</pre>
+    <pre id="sig">Loading...</pre>
   </div>
-<script src="https://tradingview.com"></script>
 
   <script>
     let tf = "15";
-    function changeLang(l) {
-      document.getElementById("t-mkt").innerText = l === "bn" ? "মার্কেট:" : "Market:";
-      document.getElementById("t-upd").innerText = l === "bn" ? "সর্বশেষ আপডেট" : "Last updated";
-      document.getElementById("t-cht").innerText = l === "bn" ? "লাইভ মার্কেট চার্ট" : "Live Market Chart";
-    }
+
     function addSym() {
-      const s = prompt("Symbol (e.g. XRPUSD):");
+      const s = prompt("Enter Symbol (e.g. XRPUSD, BNBUSD):");
       if (!s) return;
       const opt = document.createElement("option");
       opt.value = opt.text = s.trim().toUpperCase();
@@ -81,19 +76,26 @@
       document.getElementById("sym").value = opt.value;
       loadAll();
     }
-    function setTF(t) { tf = t; drawChart(); }
+
+    function setTF(t, btn) {
+      tf = t;
+      document.querySelectorAll(".tf-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      drawChart();
+    }
+
     function drawChart() {
       const s = document.getElementById("sym").value;
-      document.getElementById("chart-box").innerHTML = "";
-      if (window.TradingView) {
-        new TradingView.widget({ autosize: true, symbol: "CRYPTO:" + s, interval: tf, theme: "dark", style: "1", container_id: "chart-box", hide_top_toolbar: true });
-      }
+      const host = "https://tradingview.com";
+      const query = "?symbol=CRYPTO:" + encodeURIComponent(s) + "&interval=" + tf + "&theme=dark&style=1&timezone=Asia%2FKolkata&hide_top_toolbar=1";
+      document.getElementById("chart-box").innerHTML = '<iframe src="' + host + query + '" width="100%" height="100%" frameborder="0" allowtransparency="true" scrolling="no"></iframe>';
     }
+
     async function loadData() {
       const s = document.getElementById("sym").value;
       document.getElementById("cur-sym").innerText = s;
       try {
-        const r = await fetch("/api/status?symbol=" + s);
+        const r = await fetch("/api/status?symbol=" + encodeURIComponent(s));
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "Error " + r.status);
         document.getElementById("err").innerText = "";
@@ -106,7 +108,12 @@
         document.getElementById("sig").innerText = e.message;
       }
     }
-    function loadAll() { drawChart(); loadData(); }
+
+    function loadAll() {
+      drawChart();
+      loadData();
+    }
+
     loadAll();
     setInterval(loadData, 30000);
   </script>
