@@ -27,7 +27,7 @@
   <div class="header">
     <strong style="font-size:1.2rem;">▲ Delta Signals</strong>
     <div style="display:flex; gap:8px; align-items:center;">
-      <button id="notif-btn" class="notif-btn" onclick="enableNotif()">নোটিফিকেশন চালু করুন</button>
+      <button id="notif-btn" class="notif-btn" onclick="enableNotif(false)">নোটিফিকেশন চালু করুন</button>
       <span class="badge">Live Data: ON</span>
     </div>
   </div>
@@ -89,20 +89,28 @@
       return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
     }
 
-    async function enableNotif() {
+    async function enableNotif(silent = false) {
       const btn = document.getElementById("notif-btn");
       try {
         const perm = await Notification.requestPermission();
         if (perm !== "granted") {
-          alert("নোটিফিকেশন পারমিশন দেওয়া হয়নি।");
+          if (!silent) alert("নোটিফিকেশন পারমিশন দেওয়া হয়নি।");
           return;
         }
         const reg = await navigator.serviceWorker.ready;
         const { key } = await (await fetch("/api/vapid-public-key")).json();
-        const sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlB64ToUint8Array(key)
-        });
+        let sub = await reg.pushManager.getSubscription();
+        if (sub && localStorage.getItem("vapidKey") !== key) {
+          await sub.unsubscribe();
+          sub = null;
+        }
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlB64ToUint8Array(key)
+          });
+        }
+        localStorage.setItem("vapidKey", key);
         await fetch("/api/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -111,7 +119,7 @@
         btn.innerText = "নোটিফিকেশন চালু আছে";
         btn.style.background = "#16a34a";
       } catch (e) {
-        alert("Error: " + e.message);
+        if (!silent) alert("Error: " + e.message);
       }
     }
 
@@ -169,8 +177,7 @@
     }
 
     if ("Notification" in window && Notification.permission === "granted") {
-      document.getElementById("notif-btn").innerText = "নোটিফিকেশন চালু আছে";
-      document.getElementById("notif-btn").style.background = "#16a34a";
+      enableNotif(true);
     }
 
     loadAll();
