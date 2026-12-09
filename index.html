@@ -86,9 +86,9 @@
 
     function drawChart() {
       const s = document.getElementById("sym").value;
-      const base = "https://" + "https://tradingview.com" + "/widgetembed/";
-      const query = "?symbol=CRYPTO:" + encodeURIComponent(s) + "&interval=" + tf + "&theme=dark&style=1&timezone=Asia%2FKolkata&hide_top_toolbar=1";
-      document.getElementById("chart-box").innerHTML = '<iframe src="' + base + query + '" width="100%" height="100%" frameborder="0" allowtransparency="true" scrolling="no"></iframe>';
+      const domain = ["s", "tradingview", "com"].join(".");
+      const src = "https://" + domain + "/widgetembed/?symbol=CRYPTO:" + encodeURIComponent(s) + "&interval=" + tf + "&theme=dark&style=1&timezone=Asia%2FKolkata&hide_top_toolbar=1";
+      document.getElementById("chart-box").innerHTML = '<iframe src="' + src + '" width="100%" height="100%" frameborder="0" allowtransparency="true" scrolling="no"></iframe>';
     }
 
     async function loadData() {
