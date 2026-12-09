@@ -3,14 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
   <title>Delta Signals</title>
+  <link rel="manifest" href="manifest.json" />
   <style>
     body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
-    .header, .market-bar, .price-row, .chart-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .header, .market-bar, .price-row, .chart-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-top: 14px; }
     select, button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; }
     button:hover { border-color: #22c55e; }
     .tf-btn.active { background: #22c55e; color: #052e16; font-weight: 700; border-color: #22c55e; }
+    .notif-btn { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
     .badge { background: #14532d; color: #86efac; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
     .price { font-size: 1.7rem; font-weight: bold; color: #22c55e; margin-top: 4px; }
     .err { color: #ef4444; font-size: 0.9rem; margin-top: 6px; }
@@ -21,7 +24,10 @@
 <body>
   <div class="header">
     <strong style="font-size:1.2rem;">▲ Delta Signals</strong>
-    <span class="badge">Live Data: ON</span>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button id="notif-btn" class="notif-btn" onclick="enableNotif()">নোটিফিকেশন চালু করুন</button>
+      <span class="badge">Live Data: ON</span>
+    </div>
   </div>
 
   <div class="market-bar" style="margin-top:14px; justify-content:flex-start;">
@@ -30,6 +36,11 @@
       <option value="BTCUSD">BTCUSD</option>
       <option value="ETHUSD">ETHUSD</option>
       <option value="SOLUSD">SOLUSD</option>
+      <option value="XAUTUSD">XAUTUSD</option>
+      <option value="PAXGUSD">PAXGUSD</option>
+      <option value="XRPUSD">XRPUSD</option>
+      <option value="BNBUSD">BNBUSD</option>
+      <option value="DOGEUSD">DOGEUSD</option>
     </select>
     <button onclick="addSym()">+ Add</button>
   </div>
@@ -66,6 +77,42 @@
 
   <script>
     let tf = "15";
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(console.error);
+    }
+
+    function urlB64ToUint8Array(b64) {
+      const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+      const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+      return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+    }
+
+    async function enableNotif() {
+      const btn = document.getElementById("notif-btn");
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") {
+          alert("নোটিফিকেশন পারমিশন দেওয়া হয়নি।");
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const { key } = await (await fetch("/api/vapid-public-key")).json();
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToUint8Array(key)
+        });
+        await fetch("/api/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sub)
+        });
+        btn.innerText = "নোটিফিকেশন চালু আছে";
+        btn.style.background = "#16a34a";
+      } catch (e) {
+        alert("Error: " + e.message);
+      }
+    }
 
     function addSym() {
       const s = prompt("Enter Symbol (e.g. XRPUSD, BNBUSD):");
@@ -112,6 +159,11 @@
     function loadAll() {
       drawChart();
       loadData();
+    }
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      document.getElementById("notif-btn").innerText = "নোটিফিকেশন চালু আছে";
+      document.getElementById("notif-btn").style.background = "#16a34a";
     }
 
     loadAll();
