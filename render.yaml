@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: delta-signals
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: SYMBOL
+        value: BTCUSD
+      - key: CAPITAL
+        value: "1000"
+      - key: RISK
+        value: "1"
+      - key: MIN_ACCURACY
+        value: "70"
+      - key: STRONG_ACCURACY
+        value: "90"
+      - key: MIN_TRADES
+        value: "30"
+      - key: DELTA_ENV
+        value: prod
