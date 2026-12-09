@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Delta SMC Swing (15m Entry)</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+    .header, .market-bar, .price-row, .chart-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-top: 14px; }
+    select, button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; }
+    button:hover { border-color: #22c55e; }
+    .tf-btn.active { background: #22c55e; color: #052e16; font-weight: 700; border-color: #22c55e; }
+    .badge { background: #312e81; color: #c7d2fe; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .price { font-size: 1.7rem; font-weight: bold; color: #22c55e; margin-top: 4px; }
+    .err { color: #ef4444; font-size: 0.9rem; margin-top: 6px; }
+    #chart-box { height: 350px; width: 100%; margin-top: 12px; border-radius: 8px; overflow: hidden; background: #0f172a; }
+    pre { white-space: pre-wrap; font-size: 0.9rem; margin: 0; font-family: monospace; line-height: 1.5; }
+    .nav-links { display: flex; gap: 10px; margin-left: auto; }
+    .nav-links a { color: #38bdf8; text-decoration: none; font-size: 0.85rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <strong style="font-size:1.15rem;">🏛️ SMC Swing (15m Entry)</strong>
+    <span class="badge">OB · FVG · S&R · Patterns</span>
+  </div>
+
+  <div class="market-bar" style="margin-top:14px; justify-content:flex-start;">
+    <span>Market:</span>
+    <select id="sym" onchange="loadAll()">
+      <option value="BTCUSD">BTCUSD</option>
+      <option value="ETHUSD">ETHUSD</option>
+      <option value="SOLUSD">SOLUSD</option>
+      <option value="XAUTUSD">XAUTUSD</option>
+      <option value="PAXGUSD">PAXGUSD</option>
+      <option value="XRPUSD">XRPUSD</option>
+      <option value="BNBUSD">BNBUSD</option>
+      <option value="DOGEUSD">DOGEUSD</option>
+    </select>
+    <button onclick="addSym()">+ Add</button>
+    <div class="nav-links">
+      <a href="/">Main</a>
+      <a href="/fast">5m/3m</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="price-row">
+      <div>
+        <div id="cur-sym" style="color:#94a3b8;font-size:0.85rem;">BTCUSD</div>
+        <div class="price" id="price">Loading...</div>
+        <div class="err" id="err"></div>
+      </div>
+      <div style="text-align:right;font-size:0.8rem;color:#94a3b8;">
+        <div>Last updated</div>
+        <div id="upd">--</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="chart-header">
+      <strong>SMC Multi-Timeframe Chart</strong>
+      <div>
+        <button class="tf-btn active" onclick="setTF('15', this)">15m</button>
+        <button class="tf-btn" onclick="setTF('60', this)">1H</button>
+        <button class="tf-btn" onclick="setTF('240', this)">4H</button>
+      </div>
+    </div>
+    <div id="chart-box"></div>
+  </div>
+
+  <div class="card" id="sig-card">
+    <strong style="color:#22c55e;">[15M SMC SIGNAL]</strong>
+    <pre id="sig" style="margin-top:8px;">Loading...</pre>
+  </div>
+
+  <div class="card">
+    <strong style="color:#94a3b8;">[MARKET STRUCTURE & ZONES]</strong>
+    <pre id="summary" style="margin-top:8px; color:#cbd5e1;">Loading...</pre>
+  </div>
+
+  <script>
+    let tf = "15";
+
+    function addSym() {
+      const s = prompt("Enter Symbol (e.g. XRPUSD, BNBUSD):");
+      if (!s) return;
+      const opt = document.createElement("option");
+      opt.value = opt.text = s.trim().toUpperCase();
+      document.getElementById("sym").add(opt);
+      document.getElementById("sym").value = opt.value;
+      loadAll();
+    }
+
+    function setTF(t, btn) {
+      tf = t;
+      document.querySelectorAll(".tf-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      drawChart();
+    }
+
+    function drawChart() {
+      const s = document.getElementById("sym").value;
+      const domain = ["s", "tradingview", "com"].join(".");
+      const src = "https://" + domain + "/widgetembed/?symbol=CRYPTO:" + encodeURIComponent(s) + "&interval=" + tf + "&theme=dark&style=1&timezone=Asia%2FKolkata&hide_top_toolbar=1";
+      document.getElementById("chart-box").innerHTML = '<iframe src="' + src + '" width="100%" height="100%" frameborder="0" allowtransparency="true" scrolling="no"></iframe>';
+    }
+
+    async function loadData() {
+      const s = document.getElementById("sym").value;
+      document.getElementById("cur-sym").innerText = s;
+      try {
+        const r = await fetch("/api/status-swing?symbol=" + encodeURIComponent(s));
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "Error " + r.status);
+        document.getElementById("err").innerText = "";
+        document.getElementById("price").innerText = "$" + Number(d.price).toLocaleString();
+        document.getElementById("upd").innerText = d.updated_utc;
+        document.getElementById("sig").innerText = d.signal ? d.signal.text : "No active 15m SMC setup right now.";
+        document.getElementById("summary").innerText = d.summary || "";
+      } catch (e) {
+        document.getElementById("price").innerText = "Error";
+        document.getElementById("err").innerText = e.message;
+      }
+    }
+
+    function loadAll() {
+      drawChart();
+      loadData();
+    }
+
+    loadAll();
+    setInterval(loadData, 30000);
+  </script>
+</body>
+</html>
