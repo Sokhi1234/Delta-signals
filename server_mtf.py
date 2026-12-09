@@ -37,7 +37,7 @@ CFG = Config(min_score=4)
 CFGS = {res: Config(min_score=FAST_MIN_SCORE if res in ("5m", "3m") else 4) for res in ("15m", "5m", "3m", "30m")}
 client = DeltaClient(api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod"))
 _lock = threading.Lock()
-_cache = {}  # symbol -> {"at": float, "data": dict}
+_cache = {}
 
 
 def fetch_long(symbol, res, bars):
@@ -284,3 +284,4 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(200, status("fast", symbol=sym))
             except Exception as e:
                 return self._json(503, {"error": str(e)})
+        if clean_path.startswith("/api/status"):
