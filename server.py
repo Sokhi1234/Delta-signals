@@ -1,7 +1,3 @@
-"""
-server.py - serves Delta Signals app with Gold (XAUTUSD/PAXGUSD), Crypto Coins, Live Chart, Live Mode, and Multi-language.
-Public market data only. Never places orders.
-"""
 import base64
 import datetime as dt
 import json
@@ -264,3 +260,5 @@ def vapid_public_key() -> str:
     if os.environ.get("VAPID_PUBLIC_KEY"):
         return os.environ["VAPID_PUBLIC_KEY"]
     from cryptography.hazmat.primitives import serialization
+    key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
+    raw = key.public_key().public_bytes(serialization.Encoding.X962,
