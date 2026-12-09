@@ -3,297 +3,240 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Delta Signals - Live</title>
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0d1117" />
-  <script src="https://unpkg.com"></script>
+  <title>Delta Signals</title>
   <style>
     :root {
-      --bg: #0d1117;
-      --card: #161b22;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
       --green: #22c55e;
       --red: #ef4444;
-      --yellow: #eab308;
-      --gold: #f59e0b;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 14px;
-      max-width: 720px;
-      margin: auto;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .triangle {
-      width: 0; height: 0;
-      border-left: 12px solid transparent;
-      border-right: 12px solid transparent;
-      border-bottom: 20px solid var(--green);
-    }
-    h1 { font-size: 1.25rem; font-weight: 700; }
-    .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    select, button {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 6px 10px;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      cursor: pointer;
-    }
-    button:hover, select:hover { border-color: var(--green); }
-    .coin-bar {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      margin-bottom: 12px;
-      flex-wrap: wrap;
-    }
-    .coin-select {
-      font-weight: 700;
-      color: var(--green);
-      font-size: 0.95rem;
-      padding: 7px 12px;
-    }
-    .live-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 600;
-    }
-    .dot {
-      width: 9px; height: 9px;
-      border-radius: 50%;
-      background: var(--muted);
-    }
-    .live-on .dot {
-      background: var(--green);
-      box-shadow: 0 0 8px var(--green);
-      animation: pulse 1.2s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.3; }
-    }
-    .price-box {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .price-val { font-size: 1.6rem; font-weight: 800; color: var(--green); }
-    .price-gold { color: var(--gold); }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 14px;
-    }
-    .chart-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-    }
-    .tf-btns button.active {
-      background: var(--green);
-      color: #000;
-      font-weight: 700;
-      border-color: var(--green);
-    }
-    #chart { width: 100%; height: 320px; }
-    .signal-box {
-      border-left: 4px solid var(--yellow);
-      white-space: pre-wrap;
-      font-family: monospace;
-      font-size: 0.85rem;
-      line-height: 1.45;
-    }
-    .signal-buy { border-left-color: var(--green); background: rgba(34,197,94,0.08); }
-    .signal-sell { border-left-color: var(--red); background: rgba(239,68,68,0.08); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-    .tf-card h3 { font-size: 0.95rem; margin-bottom: 6px; color: var(--green); }
-    .tf-card p { font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
-    .tf-card span { color: var(--text); font-weight: 600; }
-    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-    .btn-primary { background: var(--green); color: #000; font-weight: 700; border: none; }
-    .muted { color: var(--muted); font-size: 0.78rem; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .logo { display: flex; align-items: center; gap: 8px; font-size: 1.25rem; font-weight: 700; }
+    .triangle { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 14px solid var(--green); }
+    .controls { display: flex; gap: 8px; align-items: center; }
+    .badge { background: #14532d; color: #86efac; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    select, button, input { background: var(--card); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--green); }
+    .market-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .price-row { display: flex; justify-content: space-between; align-items: center; }
+    .price { font-size: 1.6rem; font-weight: 700; color: var(--green); margin-top: 4px; }
+    .error-text { color: var(--red); font-size: 0.9rem; margin-top: 6px; }
+    .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .tf-btns button.active { background: var(--green); color: #052e16; font-weight: 700; border-color: var(--green); }
+    #chart-box { height: 340px; width: 100%; border-radius: 8px; overflow: hidden; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+    .tf-card { background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.85rem; }
+    .signal-box { padding: 12px; border-radius: 8px; background: #0f172a; border-left: 4px solid var(--green); white-space: pre-wrap; font-family: monospace; font-size: 0.85rem; }
+    .note { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
   </style>
 </head>
 <body>
 
-  <header>
-    <div class="brand">
-      <div class="triangle"></div>
-      <h1>Delta Signals</h1>
-    </div>
-
+  <div class="header">
+    <div class="logo"><div class="triangle"></div> Delta Signals</div>
     <div class="controls">
-      <button id="liveBtn" class="live-badge live-on" onclick="toggleLive()">
-        <span class="dot"></span>
-        <span data-i18n="liveMode">লাইভ মোড: চালু</span>
-      </button>
-
-      <select id="langSelect" onchange="changeLanguage(this.value)">
+      <span class="badge" id="live-badge">লাইভ ডেটা: চালু</span>
+      <select id="lang-select" onchange="setLang(this.value)">
         <option value="bn">বাংলা</option>
         <option value="en">English</option>
-        <option value="hi">हिन्दी</option>
-        <option value="ar">العربية</option>
-        <option value="es">Español</option>
-        <option value="any">🌐 Any Language...</option>
       </select>
     </div>
-  </header>
-
-  <div id="anyLangBox" style="display:none; margin-bottom: 12px; text-align: right;">
-    <div id="google_translate_element"></div>
   </div>
 
-  <div class="coin-bar">
-    <span class="muted" data-i18n="selectCoin">মার্কেট:</span>
-    <select id="coinSelect" class="coin-select" onchange="selectCoin(this.value)"></select>
-    <button onclick="addCustomCoin()" data-i18n="addCoin">+ যোগ করুন</button>
-    <button onclick="removeCurrentCoin()" title="Remove" style="color: var(--red);">✕</button>
+  <div class="market-bar">
+    <span id="lbl-market">মার্কেট:</span>
+    <select id="symbol-select" onchange="changeSymbol(this.value)">
+      <option value="BTCUSD">BTCUSD</option>
+      <option value="ETHUSD">ETHUSD</option>
+      <option value="SOLUSD">SOLUSD</option>
+    </select>
+    <button onclick="addMarket()" id="btn-add">+ যোগ করুন</button>
+    <button onclick="removeMarket()" style="color:#f87171;">✕</button>
   </div>
 
-  <div class="price-box">
-    <div>
-      <div class="muted" id="symbolLabel">BTCUSD</div>
-      <div class="price-val" id="livePrice">লোড হচ্ছে...</div>
-    </div>
-    <div style="text-align: right;">
-      <div class="muted" data-i18n="lastUpdate">সর্বশেষ আপডেট</div>
-      <div id="updatedAt" style="font-size: 0.85rem;">--:--:--</div>
+  <div class="card">
+    <div class="price-row">
+      <div>
+        <div id="cur-symbol" style="font-size:0.85rem; color:var(--muted);">BTCUSD</div>
+        <div class="price" id="price-display">লোড হচ্ছে...</div>
+        <div class="error-text" id="error-display"></div>
+      </div>
+      <div style="text-align:right; font-size:0.8rem; color:var(--muted);">
+        <div id="lbl-updated">সর্বশেষ আপডেট</div>
+        <div id="updated-time">--</div>
+      </div>
     </div>
   </div>
 
   <div class="card">
     <div class="chart-header">
-      <strong data-i18n="liveChart">লাইভ মার্কেট চার্ট</strong>
+      <strong id="lbl-chart">লাইভ মার্কেট চার্ট</strong>
       <div class="tf-btns">
-        <button class="active" onclick="setChartTF('15m', this)">15m</button>
-        <button onclick="setChartTF('1h', this)">1H</button>
-        <button onclick="setChartTF('4h', this)">4H</button>
+        <button id="tf-15" class="active" onclick="setTF('15', this)">15m</button>
+        <button id="tf-60" onclick="setTF('60', this)">1H</button>
+        <button id="tf-240" onclick="setTF('240', this)">4H</button>
       </div>
     </div>
-    <div id="chart"></div>
+    <div id="chart-box"></div>
   </div>
 
-  <div class="card signal-box" id="signalBox" data-i18n="loading">লোড হচ্ছে...</div>
-
-  <div class="grid" id="framesGrid"></div>
-
-  <div class="actions">
-    <button class="btn-primary" id="installBtn" style="display:none;" data-i18n="installApp">অ্যাপ ইনস্টল করুন</button>
-    <button id="pushBtn" onclick="enablePush()" data-i18n="enableNotify">নোটিফিকেশন চালু করুন</button>
+  <div class="card">
+    <div class="signal-box" id="signal-display">লোড হচ্ছে...</div>
+    <div class="grid" id="frames-grid"></div>
   </div>
 
-  <p class="muted" data-i18n="iosHint">iPhone-এ: Safari-র Share বোতাম → Add to Home Screen, তারপর সেখান থেকে খুলুন</p>
+  <div class="card">
+    <button onclick="enablePush()" id="btn-push">নোটিফিকেশন চালু করুন</button>
+    <div class="note" id="lbl-iphone">iPhone-এ: Safari-র Share বোতাম → Add to Home Screen, তারপর সেখান থেকে খুলুন</div>
+  </div>
 
+  <script type="text/javascript" src="https://tradingview.com"></script>
   <script>
+    let currentSymbol = localStorage.getItem("ds_symbol") || "BTCUSD";
+    let currentTF = "15";
+    let lang = localStorage.getItem("ds_lang") || "bn";
+
     const i18n = {
       bn: {
-        liveModeOn: "লাইভ মোড: চালু",
-        liveModeOff: "লাইভ মোড: বন্ধ",
-        selectCoin: "মার্কেট:",
-        addCoin: "+ যোগ করুন",
-        promptCoin: "Delta Exchange সিম্বল লিখুন (যেমন: XAUTUSD, SUIUSD, TONUSD):",
-        lastUpdate: "সর্বশেষ আপডেট",
-        liveChart: "লাইভ মার্কেট চার্ট",
-        loading: "ডাটা লোড হচ্ছে...",
-        noSignal: "বর্তমানে কোনো সক্রিয় ১৫মি সিগন্যাল নেই।",
-        installApp: "অ্যাপ ইনস্টল করুন",
-        enableNotify: "নোটিফিকেশন চালু করুন",
-        notifyDone: "নোটিফিকেশন চালু আছে ✓",
-        iosHint: "iPhone-এ: Safari-র Share বোতাম → Add to Home Screen, তারপর সেখান থেকে খুলুন",
-        trend: "ট্রেন্ড",
-        support: "সাপোর্ট",
-        resistance: "রেজিস্ট্যান্স",
-        candle: "শেষ ক্যান্ডেল"
+        live: "লাইভ ডেটা: চালু",
+        market: "মার্কেট:",
+        add: "+ যোগ করুন",
+        loading: "লোড হচ্ছে...",
+        updated: "সর্বশেষ আপডেট",
+        chart: "লাইভ মার্কেট চার্ট",
+        push: "নোটিফিকেশন চালু করুন",
+        iphone: "iPhone-এ: Safari-র Share বোতাম → Add to Home Screen, তারপর সেখান থেকে খুলুন",
+        noSignal: "এই মুহূর্তে কোনো নতুন সিগন্যাল নেই।"
       },
       en: {
-        liveModeOn: "LIVE MODE: ON",
-        liveModeOff: "LIVE MODE: OFF",
-        selectCoin: "Market:",
-        addCoin: "+ Add",
-        promptCoin: "Enter Delta Exchange symbol (e.g. XAUTUSD, SUIUSD, TONUSD):",
-        lastUpdate: "Last Updated",
-        liveChart: "Live Market Chart",
-        loading: "Loading market data...",
-        noSignal: "No active 15m signal right now.",
-        installApp: "Install App",
-        enableNotify: "Enable Notifications",
-        notifyDone: "Notifications Active ✓",
-        iosHint: "On iPhone: Safari Share button → Add to Home Screen, then open from Home Screen",
-        trend: "Trend",
-        support: "Support",
-        resistance: "Resistance",
-        candle: "Last Candle"
-      },
-      hi: {
-        liveModeOn: "लाइव मोड: चालू",
-        liveModeOff: "लाइव मोड: बंद",
-        selectCoin: "मार्केट:",
-        addCoin: "+ जोड़ें",
-        promptCoin: "Delta Exchange सिंबल लिखें (जैसे: XAUTUSD, SUIUSD):",
-        lastUpdate: "अंतिम अपडेट",
-        liveChart: "लाइव मार्केट चार्ट",
-        loading: "डेटा लोड हो रहा है...",
-        noSignal: "अभी कोई सक्रिय 15m सिग्नल नहीं है।",
-        installApp: "ऐप इंस्टॉल करें",
-        enableNotify: "नोटिफिकेशन चालू करें",
-        notifyDone: "नोटिफिकेशन चालू है ✓",
-        iosHint: "iPhone पर: Safari Share बटन → Add to Home Screen दबाएं",
-        trend: "ट्रेंड",
-        support: "सपोर्ट",
-        resistance: "रेजिस्टेंस",
-        candle: "अंतिम कैंडल"
-      },
-      ar: {
-        liveModeOn: "الوضع المباشر: مفعل",
-        liveModeOff: "الوضع المباشر: متوقف",
-        selectCoin: "السوق:",
-        addCoin: "+ إضافة",
-        promptCoin: "أدخل رمز السوق (مثل XAUTUSD, SUIUSD):",
-        lastUpdate: "آخر تحديث",
-        liveChart: "الرسم البياني المباشر",
-        loading: "جاري تحميل البيانات...",
-        noSignal: "لا توجد إشارة نشطة حالياً.",
-        installApp: "تثبيت التطبيق",
-        enableNotify: "تفعيل الإشعارات",
-        notifyDone: "الإشعارات مفعلة ✓",
-        iosHint: "على iPhone: زر المشاركة في Safari ← إضافة إلى الشاشة الرئيسية",
-        trend: "الاتجاه",
-        support: "الدعم",
-        resistance: "المقاومة",
-        candle: "آخر شمعة"
-      },
-      es: {
-        liveModeOn: "MODO EN VIVO: ON",
-        liveModeOff: "MODO EN VIVO: OFF",
-        selectCoin: "Mercado:",
+        live: "Live Data: ON",
+        market: "Market:",
+        add: "+ Add",
+        loading: "Loading...",
+        updated: "Last updated",
+        chart: "Live Market Chart",
+        push: "Enable Notifications",
+        iphone: "On iPhone: Safari Share button → Add to Home Screen, then open from there",
+        noSignal: "No active 15m signal right now."
+      }
+    };
+
+    function setLang(l) {
+      lang = l;
+      localStorage.setItem("ds_lang", l);
+      document.getElementById("lang-select").value = l;
+      const t = i18n[l];
+      document.getElementById("live-badge").innerText = t.live;
+      document.getElementById("lbl-market").innerText = t.market;
+      document.getElementById("btn-add").innerText = t.add;
+      document.getElementById("lbl-updated").innerText = t.updated;
+      document.getElementById("lbl-chart").innerText = t.chart;
+      document.getElementById("btn-push").innerText = t.push;
+      document.getElementById("lbl-iphone").innerText = t.iphone;
+      fetchStatus();
+    }
+
+    function loadSavedMarkets() {
+      const saved = JSON.parse(localStorage.getItem("ds_markets") || '["BTCUSD","ETHUSD","SOLUSD"]');
+      const sel = document.getElementById("symbol-select");
+      sel.innerHTML = "";
+      saved.forEach(s => {
+        const opt = document.createElement("option");
+        opt.value = s;
+        opt.textContent = s;
+        if (s === currentSymbol) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
+    function addMarket() {
+      const sym = prompt("Enter symbol (e.g. XRPUSD, BNBUSD):");
+      if (!sym) return;
+      const clean = sym.trim().toUpperCase();
+      let saved = JSON.parse(localStorage.getItem("ds_markets") || '["BTCUSD","ETHUSD","SOLUSD"]');
+      if (!saved.includes(clean)) saved.push(clean);
+      localStorage.setItem("ds_markets", JSON.stringify(saved));
+      currentSymbol = clean;
+      localStorage.setItem("ds_symbol", clean);
+      loadSavedMarkets();
+      renderChart();
+      fetchStatus();
+    }
+
+    function removeMarket() {
+      let saved = JSON.parse(localStorage.getItem("ds_markets") || '["BTCUSD"]');
+      if (saved.length <= 1) return;
+      saved = saved.filter(s => s !== currentSymbol);
+      localStorage.setItem("ds_markets", JSON.stringify(saved));
+      currentSymbol = saved[0];
+      localStorage.setItem("ds_symbol", currentSymbol);
+      loadSavedMarkets();
+      renderChart();
+      fetchStatus();
+    }
+
+    function changeSymbol(sym) {
+      currentSymbol = sym;
+      localStorage.setItem("ds_symbol", sym);
+      document.getElementById("cur-symbol").innerText = sym;
+      document.getElementById("price-display").innerText = i18n[lang].loading;
+      renderChart();
+      fetchStatus();
+    }
+
+    function setTF(tf, btn) {
+      currentTF = tf;
+      document.querySelectorAll(".tf-btns button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderChart();
+    }
+
+    function renderChart() {
+      document.getElementById("chart-box").innerHTML = "";
+      if (typeof TradingView !== "undefined") {
+        new TradingView.widget({
+          autosize: true,
+          symbol: "CRYPTO:" + currentSymbol,
+          interval: currentTF,
+          timezone: "Asia/Kolkata",
+          theme: "dark",
+          style: "1",
+          locale: "en",
+          toolbar_bg: "#1e293b",
+          enable_publishing: false,
+          hide_top_toolbar: true,
+          save_image: false,
+          container_id: "chart-box"
+        });
+      }
+    }
+
+    async function fetchStatus() {
+      document.getElementById("cur-symbol").innerText = currentSymbol;
+      try {
+        const res = await fetch(`/api/status?symbol=${encodeURIComponent(currentSymbol)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Server Error " + res.status);
+        }
+        document.getElementById("error-display").innerText = "";
+        document.getElementById("price-display").innerText = "$" + Number(data.price).toLocaleString();
+        document.getElementById("updated-time").innerText = data.updated_utc;
+
+        if (data.signal) {
+          document.getElementById("signal-display").innerText = data.signal.text;
+        } else if (data.blocked) {
+          document.getElementById("signal-display").innerText = data.blocked;
+        } else {
+          document.getElementById("signal-display").innerText = i18n[lang].noSignal;
+        }
+
+        const grid = document.getElementById("frames-grid");
