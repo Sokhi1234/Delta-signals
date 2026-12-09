@@ -277,11 +277,68 @@ class Handler(SimpleHTTPRequestHandler):
         elif clean_path == "/fast":
             self.path = "/index_mtf.html"
 
-        if clean_path.startswith("/api/vapid-public-key"):
-            return self._json(200, {"key": vapid_public_key()})
-        if clean_path.startswith("/api/status-fast"):
+        if clean_path.startswith("/api/status"):
             try:
-                return self._json(200, status("fast", symbol=sym))
+                return self._json(200, status("main", symbol=sym))
             except Exception as e:
                 return self._json(503, {"error": str(e)})
-        if clean_path.startswith("/api/status"):
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self.path.startswith("/api/subscribe"):
+            return self._json(404, {"error": "not found"})
+        try:
+            sub = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if "endpoint" not in sub:
+                raise ValueError("missing endpoint")
+            add_subscription(sub)
+            self._json(201, {"ok": True})
+        except (ValueError, KeyError) as e:
+            self._json(400, {"error": str(e)})
+
+
+def refresh_forever():
+    while True:
+        try:
+            maybe_push(status("all", symbol=DEFAULT_SYMBOL))
+        except Exception as e:
+            print("refresh failed:", e, flush=True)
+        time.sleep(CACHE_SECONDS)
+
+
+def ensure_vapid():
+    pem = os.environ.get("VAPID_PRIVATE_KEY")
+    if pem:
+        Path(VAPID_KEY_FILE).write_text(pem.replace("\\n", "\n"))
+    elif not Path(VAPID_KEY_FILE).exists():
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        key = ec.generate_private_key(ec.SECP256R1())
+        Path(VAPID_KEY_FILE).write_bytes(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+
+
+def vapid_public_key() -> str:
+    if os.environ.get("VAPID_PUBLIC_KEY"):
+        return os.environ["VAPID_PUBLIC_KEY"]
+    from cryptography.hazmat.primitives import serialization
+    key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
+    raw = key.public_key().public_bytes(
+        serialization.Encoding.X962,
+        serialization.PublicFormat.UncompressedPoint,
+    )
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8000"))
+    ensure_vapid()
+    threading.Thread(target=refresh_forever, daemon=True).start()
+    print(f"Delta Signals running on port {port}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+:
