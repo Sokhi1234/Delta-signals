@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
-  <title>Delta Signals</title>
+  <title>Delta Signals (Main)</title>
   <link rel="manifest" href="manifest.json" />
   <style>
     body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
@@ -19,6 +19,8 @@
     .err { color: #ef4444; font-size: 0.9rem; margin-top: 6px; }
     #chart-box { height: 350px; width: 100%; margin-top: 12px; border-radius: 8px; overflow: hidden; background: #0f172a; }
     pre { white-space: pre-wrap; font-size: 0.9rem; margin: 0; font-family: monospace; line-height: 1.4; }
+    .sig-box { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #334155; }
+    .sig-box:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
   </style>
 </head>
 <body>
@@ -43,6 +45,7 @@
       <option value="DOGEUSD">DOGEUSD</option>
     </select>
     <button onclick="addSym()">+ Add</button>
+    <a href="/fast" style="margin-left:auto; color:#38bdf8; text-decoration:none; font-size:0.9rem; font-weight:600;">5m / 3m পেজে যান →</a>
   </div>
 
   <div class="card">
@@ -71,9 +74,7 @@
     <div id="chart-box"></div>
   </div>
 
-  <div class="card">
-    <pre id="sig">Loading...</pre>
-  </div>
+  <div class="card" id="sig">Loading...</div>
 
   <script>
     let tf = "15";
@@ -148,7 +149,13 @@
         document.getElementById("err").innerText = "";
         document.getElementById("price").innerText = "$" + Number(d.price).toLocaleString();
         document.getElementById("upd").innerText = d.updated_utc;
-        document.getElementById("sig").innerText = d.signal ? d.signal.text : (d.blocked || "No active 15m signal right now.");
+
+        let html = "";
+        for (const [res, t] of Object.entries(d.triggers || {})) {
+          const msg = t.signal ? t.signal.text : (t.blocked || `No active ${res} signal right now.`);
+          html += `<div class="sig-box"><strong style="color:#22c55e;">[${res.toUpperCase()}]</strong><pre>${msg}</pre></div>`;
+        }
+        document.getElementById("sig").innerHTML = html || "<pre>No active 15m signal right now.</pre>";
       } catch (e) {
         document.getElementById("price").innerText = "Error";
         document.getElementById("err").innerText = e.message;
