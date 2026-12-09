@@ -15,6 +15,7 @@ from market_snapshot import trend_from_pivots
 from mtf_alert import accuracy_gate, fetch_closed
 from signal_alert import MIN_CANDLES, build_alert, parse_candles
 from signal_alert import RESOLUTION_SECONDS as _RS
+from smc_engine import analyze_smc_swing
 
 RESOLUTION_SECONDS = {**_RS, "3m": 180}
 
@@ -38,6 +39,7 @@ CFGS = {res: Config(min_score=FAST_MIN_SCORE if res in ("5m", "3m") else 4) for 
 client = DeltaClient(api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod"))
 _lock = threading.Lock()
 _cache = {}
+_swing_cache = {}
 
 
 def fetch_long(symbol, res, bars):
@@ -183,6 +185,16 @@ def status(group="all", symbol=DEFAULT_SYMBOL):
     return full
 
 
+def swing_status(symbol=DEFAULT_SYMBOL):
+    symbol = (symbol or DEFAULT_SYMBOL).strip().upper()
+    with _lock:
+        entry = _swing_cache.get(symbol)
+        if entry is None or time.time() - entry["at"] > CACHE_SECONDS:
+            entry = {"data": analyze_smc_swing(symbol=symbol, capital=CAPITAL, risk_pct=RISK), "at": time.time()}
+            _swing_cache[symbol] = entry
+        return entry["data"]
+
+
 PUSH_FILE = Path(os.environ.get("SUBS_FILE", "subscriptions.json"))
 VAPID_KEY_FILE = "vapid_private.pem"
 VAPID_CLAIMS = {"sub": os.environ.get("VAPID_SUBJECT", "mailto:admin@example.com")}
@@ -274,79 +286,3 @@ class Handler(SimpleHTTPRequestHandler):
 
         if clean_path in ("/", "/index.html"):
             self.path = "/index.html"
-        elif clean_path == "/fast":
-            self.path = "/index_mtf.html"
-
-        if clean_path.startswith("/api/vapid-public-key"):
-            return self._json(200, {"key": vapid_public_key()})
-        if clean_path.startswith("/api/status-fast"):
-            try:
-                return self._json(200, status("fast", symbol=sym))
-            except Exception as e:
-                return self._json(503, {"error": str(e)})
-        if clean_path.startswith("/api/status"):
-            try:
-                return self._json(200, status("main", symbol=sym))
-
-            except Exception as e:
-                return self._json(503, {"error": str(e)})
-        return super().do_GET()
-
-    def do_POST(self):
-        if not self.path.startswith("/api/subscribe"):
-            return self._json(404, {"error": "not found"})
-        try:
-            sub = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            if "endpoint" not in sub:
-                raise ValueError("missing endpoint")
-            add_subscription(sub)
-            self._json(201, {"ok": True})
-        except (ValueError, KeyError) as e:
-            self._json(400, {"error": str(e)})
-
-
-def refresh_forever():
-    while True:
-        try:
-            maybe_push(status("all", symbol=DEFAULT_SYMBOL))
-        except Exception as e:
-            print("refresh failed:", e, flush=True)
-        time.sleep(CACHE_SECONDS)
-
-
-def ensure_vapid():
-    pem = os.environ.get("VAPID_PRIVATE_KEY")
-    if pem:
-        Path(VAPID_KEY_FILE).write_text(pem.replace("\\n", "\n"))
-    elif not Path(VAPID_KEY_FILE).exists():
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
-        key = ec.generate_private_key(ec.SECP256R1())
-        Path(VAPID_KEY_FILE).write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
-
-
-def vapid_public_key() -> str:
-    if os.environ.get("VAPID_PUBLIC_KEY"):
-        return os.environ["VAPID_PUBLIC_KEY"]
-    from cryptography.hazmat.primitives import serialization
-    key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
-    raw = key.public_key().public_bytes(
-        serialization.Encoding.X962,
-        serialization.PublicFormat.UncompressedPoint,
-    )
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8000"))
-    ensure_vapid()
-    threading.Thread(target=refresh_forever, daemon=True).start()
-    print(f"Delta Signals running on port {port}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
-
