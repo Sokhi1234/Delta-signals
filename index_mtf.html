@@ -1,118 +1,179 @@
-<!doctype html>
-<html lang="bn">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Delta Signals</title>
-<meta name="theme-color" content="#0b0f14">
-<link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/icon-192.png">
-<style>
-:root{--bg:#0b0f14;--card:#141b24;--txt:#e6edf3;--mut:#8b98a5;--up:#22c55e;--dn:#ef4444}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,sans-serif;
-  padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 10px)}
-h1{font-size:18px;margin:6px 0 2px}
-.sub{color:var(--mut);font-size:13px}
-.card{background:var(--card);border-radius:14px;padding:14px;margin:10px 0}
-.buy{border-left:6px solid var(--up)}.sell{border-left:6px solid var(--dn)}
-.row{display:flex;justify-content:space-between;gap:10px;margin:4px 0;font-size:14px}
-.k{color:var(--mut)}.up{color:var(--up)}.dn{color:var(--dn)}
-pre{white-space:pre-wrap;font:13px ui-monospace,monospace;margin:8px 0 0}
-button{background:#1f2a37;color:var(--txt);border:0;border-radius:10px;padding:10px 12px;margin:4px 6px 4px 0;font-size:14px}
-#err{color:var(--dn);font-size:13px}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Delta Signals (5m / 3m)</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    body { margin: 0; background: #0f172a; color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 16px; }
+    .header, .market-bar, .price-row, .chart-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 16px; margin-top: 14px; }
+    select, button { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 6px 12px; border-radius: 8px; font-size: 0.9rem; cursor: pointer; }
+    button:hover { border-color: #22c55e; }
+    .tf-btn.active { background: #22c55e; color: #052e16; font-weight: 700; border-color: #22c55e; }
+    .notif-btn { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
+    .badge { background: #14532d; color: #86efac; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .price { font-size: 1.7rem; font-weight: bold; color: #22c55e; margin-top: 4px; }
+    .err { color: #ef4444; font-size: 0.9rem; margin-top: 6px; }
+    #chart-box { height: 350px; width: 100%; margin-top: 12px; border-radius: 8px; overflow: hidden; background: #0f172a; }
+    pre { white-space: pre-wrap; font-size: 0.9rem; margin: 0; font-family: monospace; line-height: 1.4; }
+    .sig-box { margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #334155; }
+    .sig-box:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
+  </style>
 </head>
 <body>
-<h1>Delta Signals</h1>
-<div class="sub" id="meta">লোড হচ্ছে...</div>
-<div id="sig"></div>
-<div id="frames"></div>
-<div class="card">
-  <button id="install" hidden>অ্যাপ ইনস্টল করুন</button>
-  <button id="notify">নোটিফিকেশন চালু করুন</button>
-  <div class="sub" id="iosHint">iPhone-এ: Safari-র Share বোতাম → Add to Home Screen, তারপর সেখান থেকে খুলুন</div>
-  <div id="err"></div>
-</div>
-<script>
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
-const fmt = n => n == null ? "—" : Number(n).toLocaleString("en-US", {maximumFractionDigits: 2});
-const trendCls = t => t.startsWith("UP") ? "up" : t.startsWith("DOWN") ? "dn" : "";
-let deferred = null;
-let seenInit = false;
-if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) $("iosHint").hidden = true;
+  <div class="header">
+    <strong style="font-size:1.2rem;">⚡ Delta Signals (Fast)</strong>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button id="notif-btn" class="notif-btn" onclick="enableNotif()">নোটিফিকেশন চালু করুন</button>
+      <span class="badge">Live Data: ON</span>
+    </div>
+  </div>
 
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; $("install").hidden = false; });
-$("install").onclick = () => { if (deferred) deferred.prompt(); deferred = null; $("install").hidden = true; };
-const b64 = s => Uint8Array.from(atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-async function subscribeToPush() {
-  const reg = await navigator.serviceWorker.ready;
-  const key = (await (await fetch("/api/vapid-public-key")).json()).key;
-  let sub = await reg.pushManager.getSubscription();
-  if (sub && localStorage.getItem("vapidKey") !== key) { await sub.unsubscribe(); sub = null; }
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
-  localStorage.setItem("vapidKey", key);
-  await fetch("/api/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sub) });
-}
-$("notify").onclick = async () => {
-  try {
-    if (!("PushManager" in window)) return $("notify").textContent = "এই browser-এ push নেই (iPhone-এ আগে Home Screen-এ যোগ করুন)";
-    if (await Notification.requestPermission() !== "granted") return $("notify").textContent = "অনুমতি দেওয়া হয়নি";
-    await subscribeToPush();
-    $("notify").textContent = "নোটিফিকেশন চালু আছে";
-  } catch (e) {
-    $("notify").textContent = "চালু করা যায়নি: " + e.message;
-  }
-};
-// Each open re-registers the subscription when permission was already given, because the server key can change on restart.
-if ("PushManager" in window && Notification.permission === "granted")
-  subscribeToPush().then(() => { $("notify").textContent = "নোটিফিকেশন চালু আছে"; }).catch(() => {});
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+  <div class="market-bar" style="margin-top:14px; justify-content:flex-start;">
+    <span>Market:</span>
+    <select id="sym" onchange="loadAll()">
+      <option value="BTCUSD">BTCUSD</option>
+      <option value="ETHUSD">ETHUSD</option>
+      <option value="SOLUSD">SOLUSD</option>
+      <option value="XAUTUSD">XAUTUSD</option>
+      <option value="PAXGUSD">PAXGUSD</option>
+      <option value="XRPUSD">XRPUSD</option>
+      <option value="BNBUSD">BNBUSD</option>
+      <option value="DOGEUSD">DOGEUSD</option>
+    </select>
+    <button onclick="addSym()">+ Add</button>
+    <a href="/" style="margin-left:auto; color:#38bdf8; text-decoration:none; font-size:0.9rem; font-weight:600;">← 15m / 1H / 4H পেজে যান</a>
+  </div>
 
-const zone = (z, name) => z
-  ? `<div class="row"><span class="k">${name}</span><span>${fmt(z.low)} – ${fmt(z.high)} (${z.pct >= 0 ? "+" : ""}${z.pct.toFixed(2)}%, ${z.touches}x)</span></div>`
-  : `<div class="row"><span class="k">${name}</span><span>নেই</span></div>`;
+  <div class="card">
+    <div class="price-row">
+      <div>
+        <div id="cur-sym" style="color:#94a3b8;font-size:0.85rem;">BTCUSD</div>
+        <div class="price" id="price">Loading...</div>
+        <div class="err" id="err"></div>
+      </div>
+      <div style="text-align:right;font-size:0.8rem;color:#94a3b8;">
+        <div>Last updated</div>
+        <div id="upd">--</div>
+      </div>
+    </div>
+  </div>
 
-function triggerCard(res, t) {
-  const R = res.toUpperCase();
-  let h;
-  if (t.signal) {
-    const cls = t.signal.side === "BUY" ? "buy" : "sell";
-    h = `<div class="card ${cls}"><b>${t.signal.tier === "STRONG" ? "STRONG " : ""}${t.signal.side} সিগন্যাল (4H &gt; 1H &gt; ${R})</b><pre>${esc(t.signal.text)}</pre>`;
-  } else {
-    h = `<div class="card"><b>${R}: এখন কোনো সিগন্যাল নেই</b>`;
-  }
-  if (t.accuracy) h += `<div class="sub" style="margin-top:6px">${R} accuracy: ${t.accuracy.win_rate.toFixed(1)}% (${t.accuracy.trades} trades)</div>`;
-  if (t.blocked) h += `<div class="sub" style="margin-top:6px">${esc(t.blocked)}</div>`;
-  return h + `</div>`;
-}
+  <div class="card">
+    <div class="chart-header">
+      <strong>Fast Market Chart (5m / 3m)</strong>
+      <div>
+        <button class="tf-btn active" onclick="setTF('5', this)">5m</button>
+        <button class="tf-btn" onclick="setTF('3', this)">3m</button>
+      </div>
+    </div>
+    <div id="chart-box"></div>
+  </div>
 
-function render(s) {
-  $("meta").textContent = `${s.symbol} · ${fmt(s.price)} · ${s.updated_utc}`;
-  $("sig").innerHTML = Object.entries(s.triggers).map(([r, t]) => triggerCard(r, t)).join("");
+  <div class="card" id="sig">Loading...</div>
 
-  $("frames").innerHTML = Object.keys(s.frames).map(r => {
-    const f = s.frames[r];
-    return `<div class="card"><div class="row"><b>${r.toUpperCase()}</b><span class="${trendCls(f.trend)}">${esc(f.trend.split(" (")[0])}</span></div>
-      ${zone(f.resistance, "রেজিস্ট্যান্স")}${zone(f.support, "সাপোর্ট")}
-      <div class="row"><span class="k">শেষ candle</span><span>${esc(f.last_candle)}</span></div></div>`;
-  }).join("");
-}
+  <script>
+    let tf = "5";
 
-async function poll() {
-  try {
-    const r = await fetch("/api/status-fast", {cache: "no-store"});
-    const s = await r.json();
-    if (!r.ok) throw new Error(s.error || r.status);
-    $("err").textContent = "";
-    render(s);
-  } catch (e) {
-    $("err").textContent = "ডেটা পাওয়া যায়নি: " + e.message;
-  }
-}
-poll();
-setInterval(poll, 60000);
-</script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(console.error);
+    }
+
+    function urlB64ToUint8Array(b64) {
+      const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+      const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+      return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+    }
+
+    async function enableNotif() {
+      const btn = document.getElementById("notif-btn");
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") {
+          alert("নোটিফিকেশন পারমিশন দেওয়া হয়নি।");
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const { key } = await (await fetch("/api/vapid-public-key")).json();
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToUint8Array(key)
+        });
+        await fetch("/api/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sub)
+        });
+        btn.innerText = "নোটিফিকেশন চালু আছে";
+        btn.style.background = "#16a34a";
+      } catch (e) {
+        alert("Error: " + e.message);
+      }
+    }
+
+    function addSym() {
+      const s = prompt("Enter Symbol (e.g. XRPUSD, BNBUSD):");
+      if (!s) return;
+      const opt = document.createElement("option");
+      opt.value = opt.text = s.trim().toUpperCase();
+      document.getElementById("sym").add(opt);
+      document.getElementById("sym").value = opt.value;
+      loadAll();
+    }
+
+    function setTF(t, btn) {
+      tf = t;
+      document.querySelectorAll(".tf-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      drawChart();
+    }
+
+    function drawChart() {
+      const s = document.getElementById("sym").value;
+      const domain = ["s", "tradingview", "com"].join(".");
+      const src = "https://" + domain + "/widgetembed/?symbol=CRYPTO:" + encodeURIComponent(s) + "&interval=" + tf + "&theme=dark&style=1&timezone=Asia%2FKolkata&hide_top_toolbar=1";
+      document.getElementById("chart-box").innerHTML = '<iframe src="' + src + '" width="100%" height="100%" frameborder="0" allowtransparency="true" scrolling="no"></iframe>';
+    }
+
+    async function loadData() {
+      const s = document.getElementById("sym").value;
+      document.getElementById("cur-sym").innerText = s;
+      try {
+        const r = await fetch("/api/status-fast?symbol=" + encodeURIComponent(s));
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "Error " + r.status);
+        document.getElementById("err").innerText = "";
+        document.getElementById("price").innerText = "$" + Number(d.price).toLocaleString();
+        document.getElementById("upd").innerText = d.updated_utc;
+
+        let html = "";
+        for (const [res, t] of Object.entries(d.triggers || {})) {
+          const msg = t.signal ? t.signal.text : (t.blocked || `No active ${res} signal right now.`);
+          html += `<div class="sig-box"><strong style="color:#22c55e;">[${res.toUpperCase()}]</strong><pre>${msg}</pre></div>`;
+        }
+        document.getElementById("sig").innerHTML = html || "<pre>No active 5m / 3m signal right now.</pre>";
+      } catch (e) {
+        document.getElementById("price").innerText = "Error";
+        document.getElementById("err").innerText = e.message;
+        document.getElementById("sig").innerText = e.message;
+      }
+    }
+
+    function loadAll() {
+      drawChart();
+      loadData();
+    }
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      document.getElementById("notif-btn").innerText = "নোটিফিকেশন চালু আছে";
+      document.getElementById("notif-btn").style.background = "#16a34a";
+    }
+
+    loadAll();
+    setInterval(loadData, 30000);
+  </script>
 </body>
 </html>
