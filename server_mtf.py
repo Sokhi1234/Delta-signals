@@ -7,6 +7,7 @@ import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 from crypto_signal_engine import Config, SignalEngine, prepare, reversal
 from delta_client import DeltaClient
@@ -18,14 +19,13 @@ from signal_alert import RESOLUTION_SECONDS as _RS
 RESOLUTION_SECONDS = {**_RS, "3m": 180}
 
 STATIC = Path(__file__).parent
-SYMBOL = os.environ.get("SYMBOL", "BTCUSD")
+DEFAULT_SYMBOL = os.environ.get("SYMBOL", "BTCUSD")
 CAPITAL = float(os.environ.get("CAPITAL", "1000"))
 RISK = float(os.environ.get("RISK", "1"))
 MIN_ACCURACY = float(os.environ.get("ACC_FLOOR", "80"))
 STRONG_ACCURACY = float(os.environ.get("STRONG_ACCURACY", "90"))
 MIN_TRADES = int(os.environ.get("MIN_TRADES", "30"))
 
-# দুটি আলাদা ট্রিগার গ্রুপ: মূল পেজে 15m এবং /fast পেজে 5m, 3m
 TRIGGERS_MAIN = ("15m",)
 TRIGGERS_FAST = ("5m", "3m")
 ALL_TRIGGERS = TRIGGERS_MAIN + TRIGGERS_FAST
@@ -37,32 +37,32 @@ CFG = Config(min_score=4)
 CFGS = {res: Config(min_score=FAST_MIN_SCORE if res in ("5m", "3m") else 4) for res in ("15m", "5m", "3m", "30m")}
 client = DeltaClient(api_key="", api_secret="", env=os.environ.get("DELTA_ENV", "prod"))
 _lock = threading.Lock()
-_cache = {"at": 0.0, "data": None}
+_cache = {}  # symbol -> {"at": float, "data": dict}
 
 
-def fetch_long(res, bars):
+def fetch_long(symbol, res, bars):
     import pandas as pd
     step, end, parts, left = RESOLUTION_SECONDS[res], int(time.time()), [], bars
     while left > 0:
         n = min(2000, left)
-        parts.append(parse_candles(client.get_candles(SYMBOL, res, end - n * step, end)))
+        parts.append(parse_candles(client.get_candles(symbol, res, end - n * step, end)))
         end -= n * step
         left -= n
     df = pd.concat(parts[::-1]).drop_duplicates("time").sort_values("time").reset_index(drop=True) \
         if "time" in parts[0].columns else pd.concat(parts[::-1]).reset_index(drop=True)
     df = df.iloc[:-1].reset_index(drop=True)
     if len(df) < MIN_CANDLES:
-        raise ValueError(f"{res}: only {len(df)} closed candles, need {MIN_CANDLES}+")
+        raise ValueError(f"{symbol} {res}: only {len(df)} closed candles, need {MIN_CANDLES}+")
     return df
 
 
 _memo = {}
 
 
-def memo(kind, res, df, fn):
-    key = (kind, res, "|".join(f"{x:.4f}" for x in df.iloc[-1][["open", "high", "low", "close"]]), len(df))
+def memo(kind, symbol, res, df, fn):
+    key = (kind, symbol, res, "|".join(f"{x:.4f}" for x in df.iloc[-1][["open", "high", "low", "close"]]), len(df))
     if key not in _memo:
-        for k in [k for k in _memo if k[0] == kind and k[1] == res]:
+        for k in [k for k in _memo if k[0] == kind and k[1] == symbol and k[2] == res]:
             del _memo[k]
         _memo[key] = fn()
     return _memo[key]
@@ -98,7 +98,7 @@ def frame_view(df, price, cfg=CFG):
     return view, sig
 
 
-def check_trigger(res, df, sig, views, product):
+def check_trigger(symbol, res, df, sig, views, product):
     r = {"signal": None, "blocked": None, "accuracy": None}
     if sig is None:
         return r
@@ -112,7 +112,7 @@ def check_trigger(res, df, sig, views, product):
     if blockers:
         r["blocked"] = f"{res} {side} blocked: " + ", ".join(blockers)
         return r
-    gate = memo("gate", res, df, lambda: accuracy_gate(df, CFGS[res], MIN_TRADES, MIN_ACCURACY, STRONG_ACCURACY))
+    gate = memo("gate", symbol, res, df, lambda: accuracy_gate(df, CFGS[res], MIN_TRADES, MIN_ACCURACY, STRONG_ACCURACY))
     r["accuracy"] = {
         "win_rate": gate["win_rate"],
         "trades": gate["trades"],
@@ -120,7 +120,7 @@ def check_trigger(res, df, sig, views, product):
         "tier": gate["tier"],
     }
     if gate["passed"]:
-        args = SimpleNamespace(symbol=SYMBOL, resolution=res, capital=CAPITAL, risk=RISK)
+        args = SimpleNamespace(symbol=symbol, resolution=res, capital=CAPITAL, risk=RISK)
         r["signal"] = {
             "side": side,
             "tier": gate["tier"],
@@ -135,21 +135,21 @@ def check_trigger(res, df, sig, views, product):
     return r
 
 
-def build_all_status():
-    product = client.get_product(SYMBOL)
-    price = float(client.get_ticker(SYMBOL)["mark_price"])
+def build_all_status(symbol):
+    product = client.get_product(symbol)
+    price = float(client.get_ticker(symbol)["mark_price"])
     views, sigs, frames = {}, {}, {}
     for res in ("4h", "1h") + ALL_TRIGGERS:
-        df = fetch_closed(client, SYMBOL, res, 500) if res in ("4h", "1h") else fetch_long(res, HISTORY)
+        df = fetch_closed(client, symbol, res, 500) if res in ("4h", "1h") else fetch_long(symbol, res, HISTORY)
         frames[res] = df
         views[res], sigs[res] = frame_view(df, price, CFGS.get(res, CFG))
 
     all_triggers = {}
     for res in ALL_TRIGGERS:
-        all_triggers[res] = check_trigger(res, frames[res], sigs[res], views, product)
+        all_triggers[res] = check_trigger(symbol, res, frames[res], sigs[res], views, product)
 
     return {
-        "symbol": SYMBOL,
+        "symbol": symbol,
         "updated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
         "price": price,
         "frames": views,
@@ -157,12 +157,14 @@ def build_all_status():
     }
 
 
-def status(group="all"):
+def status(group="all", symbol=DEFAULT_SYMBOL):
+    symbol = (symbol or DEFAULT_SYMBOL).strip().upper()
     with _lock:
-        if _cache["data"] is None or time.time() - _cache["at"] > CACHE_SECONDS:
-            _cache["data"] = build_all_status()
-            _cache["at"] = time.time()
-        full = _cache["data"]
+        entry = _cache.get(symbol)
+        if entry is None or time.time() - entry["at"] > CACHE_SECONDS:
+            entry = {"data": build_all_status(symbol), "at": time.time()}
+            _cache[symbol] = entry
+        full = entry["data"]
 
     if group == "main":
         allowed = ("4h", "1h") + TRIGGERS_MAIN
@@ -225,22 +227,24 @@ def send_push(sub, payload):
 def maybe_push(data):
     if not data:
         return
+    sym = data["symbol"]
     for res, t in data.get("triggers", {}).items():
         sig = t.get("signal")
         if not sig:
             continue
         key = sig["key"]
-        if res not in _push_state:
-            _push_state[res] = key
+        state_key = f"{sym}|{res}"
+        if state_key not in _push_state:
+            _push_state[state_key] = key
             continue
-        if key == _push_state[res] or not os.path.exists(VAPID_KEY_FILE):
+        if key == _push_state[state_key] or not os.path.exists(VAPID_KEY_FILE):
             continue
-        _push_state[res] = key
+        _push_state[state_key] = key
         prefix = "STRONG " if sig["tier"] == "STRONG" else ""
         payload = {
-            "title": f"{prefix}{sig['side']} {data['symbol']} ({res})",
+            "title": f"{prefix}{sig['side']} {sym} ({res})",
             "body": sig["text"].split("\n")[0],
-            "tag": f"{res}|{key}",
+            "tag": f"{sym}|{res}|{key}",
         }
         with _subs_lock:
             subs = load_subs()
@@ -263,77 +267,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
     def do_GET(self):
-        clean_path = self.path.split("?")[0]
+        parsed = urlparse(self.path)
+        clean_path = parsed.path
+        qs = parse_qs(parsed.query)
+        sym = qs.get("symbol", [DEFAULT_SYMBOL])[0]
+
         if clean_path in ("/", "/index.html"):
-            self.path = "/index.html"          # মূল লিংকে 4H, 1H, 15m দেখাবে
+            self.path = "/index.html"
         elif clean_path == "/fast":
-            self.path = "/index_mtf.html"      # /fast লিংকে 5m, 3m দেখাবে
+            self.path = "/index_mtf.html"
 
-        if self.path.startswith("/api/vapid-public-key"):
+        if clean_path.startswith("/api/vapid-public-key"):
             return self._json(200, {"key": vapid_public_key()})
-        if self.path.startswith("/api/status-fast"):
+        if clean_path.startswith("/api/status-fast"):
             try:
-                return self._json(200, status("fast"))
+                return self._json(200, status("fast", symbol=sym))
             except Exception as e:
                 return self._json(503, {"error": str(e)})
-        if self.path.startswith("/api/status"):
-            try:
-                return self._json(200, status("main"))
-            except Exception as e:
-                return self._json(503, {"error": str(e)})
-        return super().do_GET()
-
-    def do_POST(self):
-        if not self.path.startswith("/api/subscribe"):
-                        return self._json(404, {"error": "not found"})
-        try:
-            sub = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            if "endpoint" not in sub:
-                raise ValueError("missing endpoint")
-            add_subscription(sub)
-            self._json(201, {"ok": True})
-        except (ValueError, KeyError) as e:
-            self._json(400, {"error": str(e)})
-
-def refresh_forever():
-    while True:
-        try:
-            maybe_push(status("all"))
-        except Exception as e:
-            print("refresh failed:", e, flush=True)
-        time.sleep(CACHE_SECONDS)
-
-def ensure_vapid():
-    pem = os.environ.get("VAPID_PRIVATE_KEY")
-    if pem:
-        Path(VAPID_KEY_FILE).write_text(pem.replace("\\n", "\n"))
-    elif not Path(VAPID_KEY_FILE).exists():
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric import ec
-        key = ec.generate_private_key(ec.SECP256R1())
-        Path(VAPID_KEY_FILE).write_bytes(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption(),
-            )
-        )
-
-def vapid_public_key() -> str:
-    if os.environ.get("VAPID_PUBLIC_KEY"):
-        return os.environ["VAPID_PUBLIC_KEY"]
-    from cryptography.hazmat.primitives import serialization
-    key = serialization.load_pem_private_key(Path(VAPID_KEY_FILE).read_bytes(), password=None)
-    raw = key.public_key().public_bytes(
-        serialization.Encoding.X962,
-        serialization.PublicFormat.UncompressedPoint,
-    )
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8000"))
-    ensure_vapid()
-    threading.Thread(target=refresh_forever, daemon=True).start()
-    print(f"Delta Signals running on port {port}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
-
